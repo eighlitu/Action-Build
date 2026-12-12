@@ -391,13 +391,25 @@ jobs:
       - name: Check Disk Space
         run: df -h
 
-      - name: Create and Enable 3G Swap
+      - name: Ensure at least 3G Swap
         run: |
-          sudo swapoff -a
-          sudo fallocate -l 3G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
+          TARGET_SWAP_BYTES=$((3 * 1024 * 1024 * 1024))
+          CURRENT_SWAP_BYTES=$(swapon --show --bytes --noheadings --output SIZE | awk '{total += $1} END {printf "%.0f\n", total}')
+          if (( CURRENT_SWAP_BYTES >= TARGET_SWAP_BYTES )); then
+            echo "已有足够 swap，复用现有交换空间"
+          else
+            ADDITIONAL_SWAP_BYTES=$((TARGET_SWAP_BYTES - CURRENT_SWAP_BYTES))
+            SWAPFILE_PATH="$GITHUB_WORKSPACE/.build-swapfile"
+            FREE_BYTES=$(df --block-size=1 --output=avail "$GITHUB_WORKSPACE" | tail -1)
+            if (( FREE_BYTES < ADDITIONAL_SWAP_BYTES + 2 * 1024 * 1024 * 1024 )); then
+              echo "::error::可用空间不足，无法安全创建 swap"
+              exit 1
+            fi
+            sudo fallocate -l "$ADDITIONAL_SWAP_BYTES" "$SWAPFILE_PATH"
+            sudo chmod 600 "$SWAPFILE_PATH"
+            sudo mkswap "$SWAPFILE_PATH"
+            sudo swapon "$SWAPFILE_PATH"
+          fi
           free -h
 
       - name: Set Cache Environment

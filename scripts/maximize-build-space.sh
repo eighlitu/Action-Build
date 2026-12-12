@@ -63,22 +63,38 @@ echo "在根分区创建 LVM PV..."
 ROOT_RESERVE_KB=$((ROOT_RESERVE_MB * 1024))
 ROOT_FREE_KB=$(df --block-size=1024 --output=avail / | tail -1)
 ROOT_LVM_SIZE_BYTES=$(( (ROOT_FREE_KB - ROOT_RESERVE_KB) * 1024 ))
+if (( ROOT_LVM_SIZE_BYTES <= 0 )); then
+  echo "::error::根分区空间不足，无法在保留 ${ROOT_RESERVE_MB} MiB 后创建物理卷"
+  exit 1
+fi
 sudo touch "${PV_LOOP_PATH}"
 sudo fallocate -z -l "${ROOT_LVM_SIZE_BYTES}" "${PV_LOOP_PATH}"
 ROOT_LOOP_DEV=$(sudo losetup --find --show "${PV_LOOP_PATH}")
 sudo pvcreate -f "${ROOT_LOOP_DEV}"
+PV_DEVICES=("${ROOT_LOOP_DEV}")
 
-echo "在临时盘 /mnt 创建 LVM PV..."
-TEMP_RESERVE_KB=$((TEMP_RESERVE_MB * 1024))
-TEMP_FREE_KB=$(df --block-size=1024 --output=avail /mnt | tail -1)
-TEMP_LVM_SIZE_BYTES=$(( (TEMP_FREE_KB - TEMP_RESERVE_KB) * 1024 ))
-sudo touch "${TMP_PV_LOOP_PATH}"
-sudo fallocate -z -l "${TEMP_LVM_SIZE_BYTES}" "${TMP_PV_LOOP_PATH}"
-TMP_LOOP_DEV=$(sudo losetup --find --show "${TMP_PV_LOOP_PATH}")
-sudo pvcreate -f "${TMP_LOOP_DEV}"
+# Some hosted runners put /mnt on the root filesystem. A second image there
+# would consume the root reserve instead of contributing another disk.
+if [[ "$(stat -c %d "$(dirname "${PV_LOOP_PATH}")")" == "$(stat -c %d "$(dirname "${TMP_PV_LOOP_PATH}")")" ]]; then
+  echo "根 PV 与临时 PV 位于同一文件系统，跳过临时 PV，保留根分区空间"
+else
+  echo "在临时盘 /mnt 创建 LVM PV..."
+  TEMP_RESERVE_KB=$((TEMP_RESERVE_MB * 1024))
+  TEMP_FREE_KB=$(df --block-size=1024 --output=avail /mnt | tail -1)
+  TEMP_LVM_SIZE_BYTES=$(( (TEMP_FREE_KB - TEMP_RESERVE_KB) * 1024 ))
+  if (( TEMP_LVM_SIZE_BYTES > 0 )); then
+    sudo touch "${TMP_PV_LOOP_PATH}"
+    sudo fallocate -z -l "${TEMP_LVM_SIZE_BYTES}" "${TMP_PV_LOOP_PATH}"
+    TMP_LOOP_DEV=$(sudo losetup --find --show "${TMP_PV_LOOP_PATH}")
+    sudo pvcreate -f "${TMP_LOOP_DEV}"
+    PV_DEVICES+=("${TMP_LOOP_DEV}")
+  else
+    echo "临时盘空间不足，跳过临时 PV"
+  fi
+fi
 
 echo "合并为卷组 ${VG_NAME}..."
-sudo vgcreate "${VG_NAME}" "${TMP_LOOP_DEV}" "${ROOT_LOOP_DEV}"
+sudo vgcreate "${VG_NAME}" "${PV_DEVICES[@]}"
 
 echo "重建 swap..."
 sudo lvcreate -L "${SWAP_SIZE_MB}M" -n swap "${VG_NAME}"
