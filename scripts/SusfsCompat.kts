@@ -108,6 +108,22 @@ val mode = args.getOrNull(0) ?: "apply" // apply | postfix | revert
 val workDir = args.getOrNull(1) ?: "kernel_workspace/kernel_platform/common"
 
 fun f(relPath: String) = File(workDir, relPath)
+
+// Newer SUSFS patches expect dma-buf.h in fs/exec.c's include context.
+// Inspect the selected patch so pinned older versions keep their normalization.
+fun execPatchUsesDmaBufContext(): Boolean {
+    val patch = f("50_add_susfs_in_gki-$kmi.patch")
+    if (!patch.isFile) return false
+    var inExec = false
+    for (line in patch.readLines()) {
+        if (line.startsWith("diff --git ")) {
+            inExec = line == "diff --git a/fs/exec.c b/fs/exec.c"
+        } else if (inExec && line == " #include <linux/dma-buf.h>") {
+            return true
+        }
+    }
+    return false
+}
 fun File.rel(): String = this.path.removePrefix("$workDir/").removePrefix("$workDir\\")
 val useColor = System.getenv("NO_COLOR") == null
 fun tag(name: String, code: String) =
@@ -461,7 +477,7 @@ fun apply() {
             exec.insertAfterFirst(Regex("""^#include <linux/ksm\.h>$"""), "#include <linux/dma-buf.h>")
             logApply(exec, "added #include <linux/dma-buf.h> after <linux/ksm.h>")
         }
-        if (sublevel >= 58) {
+        if (sublevel >= 58 && !execPatchUsesDmaBufContext()) {
             val exec = f("fs/exec.c")
             exec.deleteLine(Regex("""^#include <linux/dma-buf\.h>$"""))
             logApply(exec, "removed #include <linux/dma-buf.h>")
@@ -558,7 +574,7 @@ fun revert() {
             exec.deleteLine(Regex("""^#include <linux/dma-buf\.h>$"""))
             logRevert(exec, "removed #include <linux/dma-buf.h>")
         }
-        if (sublevel >= 58) {
+        if (sublevel >= 58 && !execPatchUsesDmaBufContext()) {
             val exec = f("fs/exec.c")
             exec.insertAfterFirst(Regex("""^#include """), "#include <linux/dma-buf.h>")
             logRevert(exec, "restored #include <linux/dma-buf.h> directly after the first #include line")

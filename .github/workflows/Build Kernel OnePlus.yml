@@ -767,6 +767,16 @@ jobs:
           grep -nE '^(REPO_OWNER|REPO_NAME|REPO_BRANCH|KSU_VERSION_API|KSU_VERSION_FULL|VERSION_TAG|GIT_BIN|CURL_BIN)' kernel/kbuild-config/version.mk
           echo "::endgroup::"
 
+      - name: Preserve KernelSU DWARF for symbol versions
+        run: |
+          KSU_CFLAGS="$KSU_DIR/kernel/kbuild-config/cflags.mk"
+          if [ -f "$KSU_CFLAGS" ] && grep -q '^CFLAGS_core/init.o += -g0 ' "$KSU_CFLAGS"; then
+            # gendwarfksyms needs DWARF even in non-debug KernelSU builds.
+            # Leave the upstream stripping behavior intact for other kernels.
+            sed -i 's/^CFLAGS_core\/init.o += -g0 /CFLAGS_core\/init.o += $(if $(filter y,$(CONFIG_GENDWARFKSYMS)),,-g0) /' "$KSU_CFLAGS"
+            echo "KernelSU: preserve DWARF when CONFIG_GENDWARFKSYMS=y"
+          fi
+
       - name: Apply Patches SukiSU Nova
         env:
           FILE: ${{ github.event.inputs.FILE }}
