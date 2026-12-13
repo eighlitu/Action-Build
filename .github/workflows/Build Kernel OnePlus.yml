@@ -535,7 +535,7 @@ jobs:
           repo init -u "$BASE_URL" -b "$MANIFEST_BRANCH" -m "${FILE}.xml" --depth=1 --no-clone-bundle --no-tags "${init_args[@]}"
           sed -i -e '/prebuilts\/asuite"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' -e '/tools\/tradefederation\/prebuilts"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' ".repo/manifests/${FILE}.xml"
           if [[ "$OP15_PINNED" == true ]]; then
-            source "$GITHUB_WORKSPACE/scripts/oneplus15-6.12.23.sh"
+            source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/oneplus15-6.12.23.sh"
             pin_oneplus15_sources
           fi
           repo sync -c -j$(nproc) --no-clone-bundle --no-tags --force-sync "${sync_args[@]}"
