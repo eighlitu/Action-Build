@@ -1239,7 +1239,7 @@ jobs:
             kcfg_set "CONFIG_IP6_NF_MANGLE=y"
           fi
 
-          source "$GITHUB_WORKSPACE/scripts/docker-config.sh"
+          source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/docker-config.sh"
           configure_docker "$DOCKER_NETWORK" "$CGROUP_PIDS"
 
           # NoMount配置*
@@ -1579,7 +1579,7 @@ jobs:
         env:
           DOCKER_FLAGS: ${{ steps.kernel_config.outputs.docker_flags }}
         run: |
-          source scripts/docker-config.sh
+          source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/docker-config.sh"
           config=$(mktemp)
           trap 'rm -f "$config"' EXIT
           sh kernel_workspace/kernel_platform/common/scripts/extract-ikconfig AnyKernel3/Image > "$config"
