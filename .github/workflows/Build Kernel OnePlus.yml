@@ -163,6 +163,21 @@ on:
         description: "是否添加轻量级Linux容器支持(DroidSpaces)？//Add lightweight Linux container support (DroidSpaces)?"
         required: true
         default: false
+      DOCKER_NETWORK:
+        type: choice
+        description: "DOCKER_NETWORK 容器网络，建议先选 BRIDGE_NETFILTER。NF_TABLES 有兼容风险 // Docker network (NF_TABLES may affect the GKI ABI)"
+        required: false
+        default: Default
+        options:
+          - Default
+          - BRIDGE_NETFILTER
+          - NF_TABLES
+          - BRIDGE_NETFILTER+NF_TABLES
+      CGROUP_PIDS:
+        type: boolean
+        description: "CONFIG_CGROUP_PIDS 进程数限制，可能导致原厂模块不兼容、无法开机 // PID limits (GKI boot risk)"
+        required: false
+        default: false
       RE_KERNEL:
         type: boolean
         description: "是否添加Re-Kernel？//Add Re-Kernel?"
@@ -189,6 +204,8 @@ jobs:
     name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(github.event.inputs.FILE, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ github.event.inputs.FILE }} ${{ github.event.inputs.SUFFIX }}
     runs-on: ubuntu-latest
     env:
+      DOCKER_NETWORK: ${{ inputs.DOCKER_NETWORK }}
+      CGROUP_PIDS: ${{ github.event.inputs.CGROUP_PIDS }}
       CCACHE_COMPILERCHECK: "none"
       CCACHE_NOHASHDIR: "true"
       CCACHE_NOHARDLINK: "true"
@@ -399,6 +416,8 @@ jobs:
           echo "Selected SCHED_HMBIRD: ${{ github.event.inputs.SCHED_HMBIRD }}"
           echo "Selected UNICODE_BYPASS: ${{ github.event.inputs.UNICODE_BYPASS }}"
           echo "Selected DROID_SPACES: ${{ github.event.inputs.DROID_SPACES }}"
+          echo "Selected DOCKER_NETWORK: $DOCKER_NETWORK"
+          echo "Selected CGROUP_PIDS: $CGROUP_PIDS"
           echo "Selected RE_KERNEL: ${{ github.event.inputs.RE_KERNEL }}"
           echo "Selected LZ4_UPDATE: ${{ github.event.inputs.LZ4_UPDATE }}"
           echo "Custom BUILD_TIME: $BUILD_TIME"
@@ -1090,6 +1109,7 @@ jobs:
 
       # 配置信息，带*为附加项目，具有一定危险性和不确定性
       - name: Add Configuration Settings
+        id: kernel_config
         run: |
           cd kernel_workspace/kernel_platform/common
           CONFIG_FILE=./arch/arm64/configs/gki_defconfig
@@ -1218,6 +1238,9 @@ jobs:
             kcfg_set "CONFIG_IP_NF_MANGLE=y"
             kcfg_set "CONFIG_IP6_NF_MANGLE=y"
           fi
+
+          source "$GITHUB_WORKSPACE/scripts/docker-config.sh"
+          configure_docker "$DOCKER_NETWORK" "$CGROUP_PIDS"
 
           # NoMount配置*
           if [ "${{ github.event.inputs.NOMOUNT }}" = "true" ]; then
@@ -1551,6 +1574,18 @@ jobs:
           fi
           echo 'Verified Linux 6.12.23 in AnyKernel3/Image and Android 16 KMI 5 in the OnePlus 15 source configuration.' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify Docker kernel options in final image
+        if: steps.kernel_config.outputs.docker_flags != ''
+        env:
+          DOCKER_FLAGS: ${{ steps.kernel_config.outputs.docker_flags }}
+        run: |
+          source scripts/docker-config.sh
+          config=$(mktemp)
+          trap 'rm -f "$config"' EXIT
+          sh kernel_workspace/kernel_platform/common/scripts/extract-ikconfig AnyKernel3/Image > "$config"
+          read -ra flags <<< "$DOCKER_FLAGS"
+          verify_docker_config "$config" "${flags[@]}"
+
       - name: Download Latest SUSFS Module from CI
         if: ${{ github.event.inputs.SUSFS_CI == 'CI' && github.event.inputs.SUSFS_META != '-1' }}
         continue-on-error: true
@@ -1609,7 +1644,7 @@ jobs:
       - name: Upload AnyKernel3
         uses: actions/upload-artifact@v7
         with:
-          name: AnyKernel3_SukiSUNova_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.value }}
+          name: AnyKernel3_SukiSUNova_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.value }}${{ steps.kernel_config.outputs.docker_suffix }}
           path: ./AnyKernel3/*
 
       - name: Extract and Process ZRAM Module

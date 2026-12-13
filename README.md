@@ -85,6 +85,24 @@
  
 ------
  
+## 在 Droidspaces 里运行 Docker
+
+先勾选 `DROID_SPACES`，保留 `NETFILTER`。用 Droidspaces 的 Debian 或 Ubuntu 镜像时，建议先用 NAT 或网关模式、ext4 稀疏镜像和 `iptables-legacy`。Host 模式会影响 Docker 创建默认网桥。
+
+| `DOCKER_NETWORK` 选项 | 内核改动 | 安装包标记 |
+| --- | --- | --- |
+| `Default` | 沿用原配置，适合先测试已有内核 | 无 |
+| `BRIDGE_NETFILTER` | 加入网桥过滤、VETH 和 IPv4 iptables/NAT 支持 | `_BRNF` |
+| `NF_TABLES` | 加入 nftables、IPv4/IPv6、连接跟踪、NAT 和 iptables-nft 兼容支持 | `_NFT` |
+| `BRIDGE_NETFILTER+NF_TABLES` | 同时加入以上两组网络选项 | `_BRNF_NFT` |
+
+> [!WARNING]
+> 独立的 `CGROUP_PIDS` 复选框用于 `--pids-limit`，默认关闭，开启后包名增加 `_PIDS`。它可能改变 GKI 内核结构，导致原厂模块加载失败、无法开机。使用原厂模块时请保持关闭。`NF_TABLES` 也可能影响网络模块兼容性，仅在需要对应后端时选择。保留能开机的镜像，每次只改一项。
+
+选择新增功能后，工作流会从最终 `AnyKernel3/Image` 提取内核配置。任何选中的选项缺失或仅编译为模块都会停止上传。此项检查无法验证厂商模块兼容性。启动后在 Droidspaces 容器内运行 `iptables --version`、`docker info` 和 `docker run --rm hello-world`，核对网络后端、存储、cgroup 和容器启动情况。
+
+参阅 [Droidspaces 的 Docker 使用说明](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Cool-things-you-can-do.md#docker-inside-a-container)、[GKI 兼容性说明](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Kernel-Configuration.md#cpu-and-process-limits-on-gki) 和 [Moby 内核检查清单](https://github.com/moby/moby/blob/master/contrib/check-config.sh)。
+
 # 开发中的功能
 - [ ] Kexec内核热切换支持
 - [ ] 全内核版本风驰支持

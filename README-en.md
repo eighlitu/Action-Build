@@ -85,6 +85,24 @@ Prohibit the promotion of forked repositories with **no modifications**; see [LI
  
 ------
  
+## Docker inside Droidspaces
+
+Enable `DROID_SPACES` and keep `NETFILTER` enabled. For Droidspaces Debian or Ubuntu images, start with NAT or gateway mode, an ext4 sparse image and `iptables-legacy`. Host mode prevents Docker from creating its default bridge.
+
+| `DOCKER_NETWORK` | Kernel support | Artifact tag |
+| --- | --- | --- |
+| `Default` | Preserve existing settings | None |
+| `BRIDGE_NETFILTER` | Bridge filtering, VETH and IPv4 iptables/NAT | `_BRNF` |
+| `NF_TABLES` | nftables, IPv4/IPv6, connection tracking, NAT and iptables-nft compatibility | `_NFT` |
+| `BRIDGE_NETFILTER+NF_TABLES` | Both network options | `_BRNF_NFT` |
+
+> [!WARNING]
+> The separate `CGROUP_PIDS` checkbox enables `--pids-limit` and adds `_PIDS` to the artifact name. Leave it off with stock vendor modules. It can change the GKI ABI and prevent boot. Enable `NF_TABLES` only when needed as it can also affect network module compatibility. Keep a known working boot image and change one option at a time.
+
+When you select extra options, the workflow checks the embedded config in the final `AnyKernel3/Image` before upload. Missing or module-only options fail the build. This check cannot verify vendor module compatibility. Inside Droidspaces, run `iptables --version`, `docker info` and `docker run --rm hello-world` to check the network backend, storage, cgroups and container startup.
+
+See the [Droidspaces Docker recipe](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Cool-things-you-can-do.md#docker-inside-a-container), [GKI compatibility notes](https://github.com/ravindu644/Droidspaces-OSS/blob/main/Documentation/Kernel-Configuration.md#cpu-and-process-limits-on-gki) and [Moby kernel checklist](https://github.com/moby/moby/blob/master/contrib/check-config.sh).
+
 # Features in Development
 - [ ] Kexec Kernel Hot Swap Support
 - [ ] Full support for all kernel versions of Fengchi
