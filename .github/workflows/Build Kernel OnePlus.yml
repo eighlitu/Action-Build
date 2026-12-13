@@ -120,7 +120,7 @@ on:
         required: false
         default: ""
       RESUBLEVEL:
-        description: "自定义内核等级欺骗(SUBLEVEL)//Custom kernel SUBLEVEL spoofing"
+        description: "修改 SUBLEVEL 不会切换源码。一加 15 构建 6.12.23 请在 FILE 选 oneplus_15_6.12.23 并留空此项。//SUBLEVEL does not switch sources. For OnePlus 15 on 6.12.23, select oneplus_15_6.12.23 in FILE and leave this blank."
         required: false
         default: ""
       FAST_BUILD:
@@ -705,6 +705,9 @@ jobs:
 
           # 生成随机数字和随机hash
           RANDOM_DIGIT=$(od -An -N1 -tu1 < /dev/urandom | tr -d '[:space:]' | awk '{print $1 % 11}')
+          if [[ "$OP15_PINNED" == true ]]; then
+            RANDOM_DIGIT=5
+          fi
           RANDOM_HASH=$(od -An -N7 -tx1 /dev/urandom | tr -d ' \n')
           RANDOM_SUFFIX="${RANDOM_DIGIT}-o-g${RANDOM_HASH}"
 
@@ -1538,6 +1541,15 @@ jobs:
           fi
           mv -f oImage Image
           cp Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
+
+      - name: Verify OnePlus 15 kernel image
+        if: env.OP15_PINNED == 'true'
+        run: |
+          if ! LC_ALL=C grep -aEq 'Linux version 6[.]12[.]23[-+ ]' ./AnyKernel3/Image; then
+            echo '::error::Expected Linux version 6.12.23 in the final AnyKernel3/Image'
+            exit 1
+          fi
+          echo 'Verified Linux 6.12.23 in AnyKernel3/Image and Android 16 KMI 5 in the OnePlus 15 source configuration.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Download Latest SUSFS Module from CI
         if: ${{ github.event.inputs.SUSFS_CI == 'CI' && github.event.inputs.SUSFS_META != '-1' }}

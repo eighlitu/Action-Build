@@ -52,6 +52,7 @@ oneplus_nord_6
 oneplus_ace_6t
 oneplus_15r
 oneplus_15
+oneplus_15_6.12.23
 oneplus_15t
 oneplus_pad_3_pro
 oneplus_pad_4
