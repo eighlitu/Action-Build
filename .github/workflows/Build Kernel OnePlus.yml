@@ -61,6 +61,7 @@ on:
           - oneplus_ace_6t
           - oneplus_15r
           - oneplus_15
+          - oneplus_15_6.12.23
           - oneplus_15t
           - oneplus_pad_3_pro
           - oneplus_pad_4
@@ -244,9 +245,21 @@ jobs:
         id: extract_info
         env:
           FILE: ${{ github.event.inputs.FILE }}
+          RESUBLEVEL: ${{ github.event.inputs.RESUBLEVEL }}
         run: |
           set -e
           cd "$GITHUB_WORKSPACE"
+          # Keep the original input for cache keys, but use the device name for manifests and patches.
+          if [[ "$FILE" == oneplus_15_6.12.23 ]]; then
+            if [[ -n "$RESUBLEVEL" && "$RESUBLEVEL" != 23 ]]; then
+              echo "::error::oneplus_15_6.12.23 requires RESUBLEVEL to be empty or 23"
+              exit 1
+            fi
+            FILE=oneplus_15
+            OP15_PINNED=true
+            echo "OP15_PINNED=true" >> "$GITHUB_ENV"
+          fi
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
           if [[ "$FILE" =~ ^(.+)_([a-zA-Z])$ ]]; then
             FILE_CONF="${BASH_REMATCH[1]}"
           else
@@ -300,7 +313,14 @@ jobs:
             done
             return 1
           }
-          if ! check_repo "${REPOS["OnePlusOSS"]}"; then
+          if [[ "$OP15_PINNED" == true ]]; then
+            FOUND_REPO=OnePlusOSS
+            FOUND_REPO_NAME=kernel_manifest
+            FOUND_BRANCH=ecdd4809cbd01fa5f509a4708347026f63498303
+            base="https://raw.githubusercontent.com/$FOUND_REPO/$FOUND_REPO_NAME/$FOUND_BRANCH"
+            curl -fsSL --retry 3 "$base/$FILE.xml" -o "$XML_PATH"
+            curl -fsSL --retry 3 "$base/README.md" -o "$README_PATH"
+          elif ! check_repo "${REPOS["OnePlusOSS"]}"; then
             if ! check_repo "${REPOS["Dynamic"]}"; then
               check_repo "${REPOS["Appendix"]}"
             fi
@@ -499,8 +519,6 @@ jobs:
           sudo mv ~/repo /usr/local/bin/repo
 
       - name: Initialize Repo and Sync
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
         run: |
           cd kernel_workspace
           mkdir -p .repo/manifests
@@ -508,9 +526,22 @@ jobs:
           BASE_URL="https://github.com/${MANIFEST_REPO}/${MANIFEST_REPO_NAME}.git"
 
           echo "使用$MANIFEST_REPO/$MANIFEST_REPO_NAME($MANIFEST_BRANCH)初始化仓库..."
-          repo init -u "$BASE_URL" -b "$MANIFEST_BRANCH" -m "${FILE}.xml" --depth=1 --no-clone-bundle --no-tags
+          init_args=()
+          sync_args=()
+          if [[ "$OP15_PINNED" == true ]]; then
+            init_args+=(--manifest-upstream-branch refs/heads/oneplus/sm8850)
+            sync_args+=(--no-manifest-update)
+          fi
+          repo init -u "$BASE_URL" -b "$MANIFEST_BRANCH" -m "${FILE}.xml" --depth=1 --no-clone-bundle --no-tags "${init_args[@]}"
           sed -i -e '/prebuilts\/asuite"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' -e '/tools\/tradefederation\/prebuilts"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' ".repo/manifests/${FILE}.xml"
-          repo sync -c -j$(nproc) --no-clone-bundle --no-tags --force-sync
+          if [[ "$OP15_PINNED" == true ]]; then
+            source "$GITHUB_WORKSPACE/scripts/oneplus15-6.12.23.sh"
+            pin_oneplus15_sources
+          fi
+          repo sync -c -j$(nproc) --no-clone-bundle --no-tags --force-sync "${sync_args[@]}"
+          if [[ "$OP15_PINNED" == true ]]; then
+            verify_oneplus15_sources
+          fi
 
           KERNEL_REPOS=""
           KERNEL_REPOS_PATH=$(find . -type f -name "build.config.msm.common" | head -n 1)
@@ -541,6 +572,8 @@ jobs:
           fi
 
       - name: Kernel Version Handling
+        env:
+          RESUBLEVEL: ${{ github.event.inputs.RESUBLEVEL }}
         run: |
           cd kernel_workspace/kernel_platform
           # 获取内核 Android 版本号(KANDROID_VERSION)以及内核版本号(KERNEL_VERSION 2位)
@@ -572,8 +605,13 @@ jobs:
           ORIG_VERSION=$(awk '/^VERSION =/ {v=$3} /^PATCHLEVEL =/ {p=$3} /^SUBLEVEL =/ {s=$3} END {print v"."p"."s}' ./common/Makefile)
 
           # 强制修改 SUBLEVEL (内核等级)
-          RESUBLEVEL="${{ github.event.inputs.RESUBLEVEL }}"
-          if [ -n "$RESUBLEVEL" ]; then
+          if [[ "$OP15_PINNED" == true ]]; then
+            if [[ "$ORIG_VERSION" != 6.12.23 ]]; then
+              echo "::error::Expected kernel 6.12.23, got $ORIG_VERSION"
+              exit 1
+            fi
+            echo "OnePlus 15 pinned to $ORIG_VERSION (KMI 5)"
+          elif [ -n "$RESUBLEVEL" ]; then
             echo "修改 SUBLEVEL 为 $RESUBLEVEL"
             sed -i "s/^SUBLEVEL[[:space:]]*=[[:space:]]*.*/SUBLEVEL = $RESUBLEVEL/" ./common/Makefile
           else
@@ -790,8 +828,6 @@ jobs:
           fi
 
       - name: Apply Patches SukiSU Nova
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
         run: |
           cd kernel_workspace
           if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
@@ -917,8 +953,6 @@ jobs:
           fi
 
       - name: Apply DROID_SPACES
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
         if: ${{ github.event.inputs.DROID_SPACES == 'true' }}
         run: |
           PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
@@ -1011,8 +1045,6 @@ jobs:
           check_rejects .
 
       - name: Apply SCHED_HMBIRD
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
         if: ${{ github.event.inputs.SCHED_HMBIRD == 'true' }}
         run: |
           cd kernel_workspace/kernel_platform/common

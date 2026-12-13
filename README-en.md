@@ -146,7 +146,9 @@ Regardless of whether the custom version identifier and fallback hash are enable
  
 - Fully automated retrieval of kernel information and build information.  
  
-- Allow modifying `SUBLEVEL`,Used to fix the issue where the device fails to boot after a system update changes the `SUBLEVEL` but the kernel source has not been updated.  
+- For OnePlus 15, choose `oneplus_15_6.12.23` under `FILE` and leave `RESUBLEVEL` blank to build Android 16 kernel 6.12.23 (KMI 5). This pins the SoC and device tree releases for `PLK110_16.0.9.400(CN01)` and the latest common kernel OnePlus had published by July 23, 2026. The regular `oneplus_15` option tracks upstream.
+
+- For other targets, `RESUBLEVEL` changes only the Makefile version number. It does not switch sources or KMI generation.
  
 - Remove file-map and build method selection; let the main workflow decide automatically [@Bouteillepleine](https://github.com/Bouteillepleine)  
  

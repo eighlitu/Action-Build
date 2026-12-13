@@ -146,7 +146,9 @@ v3.1.7-自定义内容@builtin[f5541e21]
  
 - 全自动化获取内核信息及构建信息  
  
-- 允许修改内核等级`SUBLEVEL`,用于欺骗系统-解决系统更新后`SUBLEVEL`改变但内核源码没有更新导致的验证而无法开机的问题  
+- 一加 15 的 `FILE` 选 `oneplus_15_6.12.23`，`RESUBLEVEL` 留空，可构建 Android 16 的 6.12.23 内核（KMI 5）。该选项固定了 `PLK110_16.0.9.400(CN01)` 的 SoC 和设备树源码，公共内核采用截至 2026 年 7 月 23 日一加已公开的最近一次提交。`oneplus_15` 继续跟随上游分支。
+
+- 其他选项的 `RESUBLEVEL` 只修改 Makefile 中的 `SUBLEVEL`，无法切换源码或驱动接口版本。
  
 - 删除`file-map`及编译方式并由主工作流自行选择[@Bouteillepleine](https://github.com/Bouteillepleine)  
  
