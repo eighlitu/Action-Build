@@ -23,14 +23,15 @@ configure_docker() {
             NFT_COMPAT NFT_CT NFT_NAT NFT_MASQ NFT_REDIR NFT_REJECT
             NFT_FIB_IPV4 NFT_FIB_IPV6 NFT_FIB_INET)
     suffix+=_NFT
-    echo '::warning::NF_TABLES may change the GKI network ABI. Check vendor module compatibility.'
   fi
   if [[ $pids == true ]]; then
     flags+=(CGROUPS CGROUP_PIDS)
     suffix+=_PIDS
-    echo '::warning::CGROUP_PIDS can break the GKI ABI and prevent boot with stock vendor modules.'
   fi
   [[ ${#flags[@]} -gt 0 ]] || return 0
+  if [[ ${OP15_PINNED:-} != true ]]; then
+    echo '::warning::Docker options can change the GKI ABI and prevent boot with stock vendor modules.'
+  fi
   flags+=(IKCONFIG)
   for flag in "${flags[@]}"; do
     kcfg_set "CONFIG_${flag}=y"

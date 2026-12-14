@@ -40,3 +40,29 @@ verify_oneplus15_sources() {
   fi
   echo 'Verified android16-6.12 KMI_GENERATION=5'
 }
+
+# Called from kernel_platform/common only for the pinned Android 16 KMI 5 tree.
+apply_oneplus15_docker_patches() {
+  local dir="$GITHUB_WORKSPACE/kernel_workspace/Action-Build/patches/oneplus15-6.12.23"
+  local -a patches=()
+  local patch
+  check_oneplus15_revision . "$OP15_COMMON" || return 1
+  if [[ $CGROUP_PIDS == true ]]; then
+    patches+=(fix_cgroup_limits_kabi_6.12.23.patch)
+  fi
+  if [[ $DOCKER_NETWORK == *BRIDGE_NETFILTER* || $DOCKER_NETWORK == *NF_TABLES* ]]; then
+    patches+=(netfilter-netns-kmi.patch)
+  fi
+  if [[ $DOCKER_NETWORK == *BRIDGE_NETFILTER* ]]; then
+    patches+=(bridge-skb-kmi.patch)
+  fi
+  for patch in "${patches[@]}"; do
+    echo "Checking $patch"
+    git apply --check "$dir/$patch" || return 1
+  done
+  for patch in "${patches[@]}"; do
+    git apply "$dir/$patch" || return 1
+    echo "Applied $patch"
+  done
+  echo "OKI_PATCHES=${patches[*]}" >> "$GITHUB_ENV"
+}

@@ -7,6 +7,9 @@ declare -a KCFG_HIDDEN=()
 
 kcfg_set() {
   local val="$1"
+  if [[ -n "${KCFG_REQUESTS:-}" ]]; then
+    printf '%s\n' "$val" >> "$KCFG_REQUESTS"
+  fi
   local key="${val%%=*}"
   if grep -qF "${key}=" "$CONFIG_FILE" || grep -qF "# ${key} is not set" "$CONFIG_FILE"; then
     VAL="$val" awk -v key="$key" '

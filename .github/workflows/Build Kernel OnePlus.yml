@@ -165,7 +165,7 @@ on:
         default: false
       DOCKER_NETWORK:
         type: choice
-        description: "DOCKER_NETWORK 容器网络，建议先选 BRIDGE_NETFILTER。NF_TABLES 有兼容风险 // Docker network (NF_TABLES may affect the GKI ABI)"
+        description: "Docker 容器网络。仅 oneplus_15_6.12.23 自动应用网络 KMI 兼容补丁，仍需实机验证"
         required: false
         default: Default
         options:
@@ -175,7 +175,7 @@ on:
           - BRIDGE_NETFILTER+NF_TABLES
       CGROUP_PIDS:
         type: boolean
-        description: "CONFIG_CGROUP_PIDS 进程数限制，可能导致原厂模块不兼容、无法开机 // PID limits (GKI boot risk)"
+        description: "CONFIG_CGROUP_PIDS 进程数限制。仅 oneplus_15_6.12.23 自动应用 PIDS KMI 兼容补丁，仍需实机验证"
         required: false
         default: false
       RE_KERNEL:
@@ -203,6 +203,15 @@ jobs:
   build:
     name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(github.event.inputs.FILE, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ github.event.inputs.FILE }} ${{ github.event.inputs.SUFFIX }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      kernel: ${{ steps.kernel_artifact.outputs.artifact-id }}
+      zram: ${{ steps.zram_artifact.outputs.artifact-id }}
+      info: ${{ steps.build_info.outputs.artifact-id }}
+      version: ${{ env.CKERNEL_VERSION }}
+      features: ${{ steps.kernel_config.outputs.docker_suffix }}
     env:
       DOCKER_NETWORK: ${{ inputs.DOCKER_NETWORK }}
       CGROUP_PIDS: ${{ github.event.inputs.CGROUP_PIDS }}
@@ -214,6 +223,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The workspace will be covered by the build volume. Keep this exact revision.
+      - name: Save workflow sources
+        run: git archive -o "$RUNNER_TEMP/action-build.tar" "$GITHUB_SHA"
 
       - name: Maximize Build Space
         if: ${{ github.event.inputs.SPACE_NOCLEAN == 'false' }}
@@ -230,33 +245,8 @@ jobs:
         run: |
           git config --global user.name "Numbersf"
           git config --global user.email "263623064@qq.com"
-          mkdir kernel_workspace && cd kernel_workspace
-
-          UPSTREAM_REPO="Numbersf/Action-Build"
-          UPSTREAM_BRANCH="SukiSU-Nova"
-          SELF_REPO="${{ github.repository }}"
-          SELF_BRANCH="${{ github.ref_name }}"
-
-          USE_REPO="$UPSTREAM_REPO"
-          USE_BRANCH="$UPSTREAM_BRANCH"
-
-          if [ "${SELF_REPO,,}" != "${UPSTREAM_REPO,,}" ]; then
-            git clone --filter=blob:none --no-checkout "https://github.com/${SELF_REPO}.git" -b "$SELF_BRANCH" probe
-            cd probe
-            git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
-            git fetch --filter=blob:none upstream "$UPSTREAM_BRANCH"
-
-            AHEAD=$(git rev-list --no-merges --count "upstream/${UPSTREAM_BRANCH}..HEAD")
-            echo "fork 独有的非 Merge 提交数: $AHEAD"
-
-            if [ "$AHEAD" -gt 0 ]; then
-              USE_REPO="$SELF_REPO"
-              USE_BRANCH="$SELF_BRANCH"
-            fi
-            cd .. && rm -rf probe
-          fi
-          echo "使用仓库: $USE_REPO @ $USE_BRANCH"
-          git clone "https://github.com/${USE_REPO}.git" -b "$USE_BRANCH" Action-Build
+          mkdir -p kernel_workspace/Action-Build
+          tar -xf "$RUNNER_TEMP/action-build.tar" -C kernel_workspace/Action-Build
 
       - name: Extract Manifest Info
         id: extract_info
@@ -1107,11 +1097,20 @@ jobs:
           echo "正在启用NOMOUNT元模块支持…"
           curl -LSs https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh | bash -s dev
 
+      - name: Apply OnePlus 15 6.12.23 Docker KMI patches
+        if: env.OP15_PINNED == 'true' && (inputs.CGROUP_PIDS || inputs.DOCKER_NETWORK != 'Default')
+        run: |
+          cd kernel_workspace/kernel_platform/common
+          source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/oneplus15-6.12.23.sh"
+          apply_oneplus15_docker_patches
+
       # 配置信息，带*为附加项目，具有一定危险性和不确定性
       - name: Add Configuration Settings
         id: kernel_config
         run: |
           cd kernel_workspace/kernel_platform/common
+          KCFG_REQUESTS="$RUNNER_TEMP/requested.config"
+          : > "$KCFG_REQUESTS"
           CONFIG_FILE=./arch/arm64/configs/gki_defconfig
           MAKEFILE=./kernel/Makefile
           source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/defconfig_utils.sh"
@@ -1580,8 +1579,7 @@ jobs:
           DOCKER_FLAGS: ${{ steps.kernel_config.outputs.docker_flags }}
         run: |
           source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/docker-config.sh"
-          config=$(mktemp)
-          trap 'rm -f "$config"' EXIT
+          config="$RUNNER_TEMP/image.config"
           sh kernel_workspace/kernel_platform/common/scripts/extract-ikconfig AnyKernel3/Image > "$config"
           read -ra flags <<< "$DOCKER_FLAGS"
           verify_docker_config "$config" "${flags[@]}"
@@ -1641,11 +1639,30 @@ jobs:
         run: |
           echo "value=${{ env.ZRAM_ALGO_U && format('_{0}', env.ZRAM_ALGO_U) || '' }}${{ github.event.inputs.KPM == 'KPM' && '_KPM' || github.event.inputs.KPM == 'KPN' && '_KPN' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && '_BBG' || '' }}_ILH${{ github.event.inputs.SCHED_HMBIRD== 'true' && '_HMBIRD' || '' }}${{ github.event.inputs.DROID_SPACES== 'true' && '_DS' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && '_REKER' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && '_LZ4UPD' || '' }}" >> $GITHUB_OUTPUT
 
+      - name: Prepare build configuration report
+        env:
+          BUILD_INPUTS: ${{ toJSON(inputs) }}
+        run: |
+          if [[ ! -s kernel_workspace/kernel_platform/common/out/.config && ! -s "$RUNNER_TEMP/image.config" ]]; then
+            sh kernel_workspace/kernel_platform/common/scripts/extract-ikconfig AnyKernel3/Image > "$RUNNER_TEMP/image.config" || echo '::warning::No embedded kernel config'
+          fi
+          python3 kernel_workspace/Action-Build/scripts/release-notes.py
+
+      - name: Upload build configuration
+        id: build_info
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-info-${{ github.run_attempt }}
+          path: release-info/
+          if-no-files-found: error
+
       - name: Upload AnyKernel3
+        id: kernel_artifact
         uses: actions/upload-artifact@v7
         with:
           name: AnyKernel3_SukiSUNova_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.value }}${{ steps.kernel_config.outputs.docker_suffix }}
           path: ./AnyKernel3/*
+          if-no-files-found: error
 
       - name: Extract and Process ZRAM Module
         if: startsWith(github.event.inputs.ZRAM, '1/')
@@ -1701,6 +1718,7 @@ jobs:
           fi
 
       - name: Upload ZRAM Module
+        id: zram_artifact
         if: startsWith(github.event.inputs.ZRAM, '1/') && steps.zram_find.outputs.upload != 'false'
         uses: actions/upload-artifact@v7
         with:
@@ -1746,3 +1764,47 @@ jobs:
 
       - name: Post-build Disk Check
         run: df -h
+
+  release:
+    name: Publish kernel release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish verified build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEVICE: ${{ inputs.FILE }}
+          VERSION: ${{ needs.build.outputs.version }}
+          FEATURES: ${{ needs.build.outputs.features }}
+          KERNEL_ID: ${{ needs.build.outputs.kernel }}
+          ZRAM_ID: ${{ needs.build.outputs.zram }}
+          INFO_ID: ${{ needs.build.outputs.info }}
+        run: |
+          set -euo pipefail
+          tag="kernel-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          kernel="AnyKernel3_${DEVICE}_${VERSION}${FEATURES}.zip"
+          download() {
+            gh api "repos/$GH_REPO/actions/artifacts/${1:?}/zip" > "$2"
+            unzip -tq "$2"
+          }
+          download "$KERNEL_ID" "$kernel"
+          unzip -Z1 "$kernel" | grep -Fx Image
+          download "$INFO_ID" info.zip
+          unzip -q info.zip notes.md build-inputs.json
+          assets=("$kernel" build-inputs.json)
+          if unzip -Z1 info.zip | grep -Fx kernel.config; then
+            unzip -q info.zip kernel.config
+            assets+=(kernel.config)
+          fi
+          if [[ -n "$ZRAM_ID" ]]; then
+            download "$ZRAM_ID" ZRAM-Module.zip
+            assets+=(ZRAM-Module.zip)
+          fi
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$tag" "${assets[@]}" SHA256SUMS --target "$GITHUB_SHA" \
+            --title "$DEVICE · $VERSION$FEATURES · #$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            --notes-file notes.md | tee -a "$GITHUB_STEP_SUMMARY"

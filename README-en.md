@@ -97,7 +97,9 @@ Enable `DROID_SPACES` and keep `NETFILTER` enabled. For Droidspaces Debian or Ub
 | `BRIDGE_NETFILTER+NF_TABLES` | Both network options | `_BRNF_NFT` |
 
 > [!WARNING]
-> The separate `CGROUP_PIDS` checkbox enables `--pids-limit` and adds `_PIDS` to the artifact name. Leave it off with stock vendor modules. It can change the GKI ABI and prevent boot. Enable `NF_TABLES` only when needed as it can also affect network module compatibility. Keep a known working boot image and change one option at a time.
+> `CGROUP_PIDS` enables `--pids-limit` and adds `_PIDS` to the package name. Only `oneplus_15_6.12.23` automatically applies [PIDS and network compatibility patches](patches/oneplus15-6.12.23/) for the selected options. Keep a working boot image and verify boot and vendor modules on the device.
+
+Each successful build publishes a GitHub Release with all workflow inputs, requested and resolved kernel settings, AnyKernel3, a JSON input file, SHA256SUMS and, when available, the kernel configuration and ZRAM module. Inputs are public. Do not enter secrets.
 
 When you select extra options, the workflow checks the embedded config in the final `AnyKernel3/Image` before upload. Missing or module-only options fail the build. This check cannot verify vendor module compatibility. Inside Droidspaces, run `iptables --version`, `docker info` and `docker run --rm hello-world` to check the network backend, storage, cgroups and container startup.
 

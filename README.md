@@ -97,7 +97,9 @@
 | `BRIDGE_NETFILTER+NF_TABLES` | 同时加入以上两组网络选项 | `_BRNF_NFT` |
 
 > [!WARNING]
-> 独立的 `CGROUP_PIDS` 复选框用于 `--pids-limit`，默认关闭，开启后包名增加 `_PIDS`。它可能改变 GKI 内核结构，导致原厂模块加载失败、无法开机。使用原厂模块时请保持关闭。`NF_TABLES` 也可能影响网络模块兼容性，仅在需要对应后端时选择。保留能开机的镜像，每次只改一项。
+> 独立的 `CGROUP_PIDS` 选项用于 `--pids-limit`，默认关闭。启用后包名增加 `_PIDS`。只有 `oneplus_15_6.12.23` 根据所选功能自动应用 [PIDS 和网络兼容补丁](patches/oneplus15-6.12.23/)。其他机型和跟随上游的 `oneplus_15` 不应用这些补丁。请保留原厂 boot 镜像，构建成功仍需实机验证。
+
+每次编译成功会创建独立的 GitHub Release，列出全部工作流输入及自定义内核选项的请求值和构建值，提供 AnyKernel3、构建参数、SHA256SUMS，以及可用的内核配置和 ZRAM 模块。所有输入都将公开，请勿填写密钥。
 
 选择新增功能后，工作流会从最终 `AnyKernel3/Image` 提取内核配置。任何选中的选项缺失或仅编译为模块都会停止上传。此项检查无法验证厂商模块兼容性。启动后在 Droidspaces 容器内运行 `iptables --version`、`docker info` 和 `docker run --rm hello-world`，核对网络后端、存储、cgroup 和容器启动情况。
 
