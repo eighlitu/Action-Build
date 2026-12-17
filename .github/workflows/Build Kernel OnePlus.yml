@@ -765,7 +765,30 @@ jobs:
           [[ -n "$KSU_CUSTOM_TAG" ]] && echo "自定义版本标识: $KSU_CUSTOM_TAG" || echo "自定义版本标识: 未启用"
           [[ -n "$MANUAL_HASH" ]] && echo "手动指定 hash: $MANUAL_HASH" || echo "手动指定 hash: 未启用"
 
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"
+          set -euo pipefail
+          SETUP_SCRIPT="$(mktemp)"
+          trap 'rm -f "$SETUP_SCRIPT"' EXIT
+          SETUP_URL="https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/${KSU_MANAGER_BRANCH}/kernel/setup.sh"
+          curl -fsSL --retry 3 --retry-delay 3 "$SETUP_URL" -o "$SETUP_SCRIPT"
+
+          sed -i 's#https://git.zako.shirkneko.top:20004/shirkneko/SukiSU#https://git.nya.shirkneko.top:20003/shirkneko/SukiSU.git#g' "$SETUP_SCRIPT"
+          if grep -q 'git.zako.shirkneko.top:20004' "$SETUP_SCRIPT"; then
+            echo "::error::SukiSU setup script still contains the unreachable clone URL"
+            exit 1
+          fi
+
+          for attempt in 1 2 3; do
+            rm -rf KernelSU
+            if bash "$SETUP_SCRIPT" "$KSU_BUILTIN_BRANCH"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::SukiSU-Nova clone failed after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::SukiSU-Nova clone failed (attempt $attempt/3); retrying in 10 seconds"
+            sleep 10
+          done
           if [ -d common/drivers ]; then
             DRV=common/drivers
           else
