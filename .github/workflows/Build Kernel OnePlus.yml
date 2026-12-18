@@ -144,10 +144,10 @@ on:
         required: true
         default: true
       NOMOUNT:
-        type: boolean
-        description: "是否添加NoMount挂载元模块？//Add NoMount metamodule?"
-        required: true
-        default: false
+        type: string
+        description: "NoMount协议版本：留空使用上游最新标签；填写协议号（如23）锁定对应版本；填-n禁用。//NoMount protocol version: blank uses the latest upstream tag; enter a protocol number (e.g. 23) to pin a matching version; -n disables it."
+        required: false
+        default: ""
       UNICODE_BYPASS:
         type: boolean
         description: "是否添加Unicode不可见字码点绕过读取漏洞修复？//Add patch for Unicode invisible code point read bypass vulnerability?"
@@ -1114,11 +1114,46 @@ jobs:
           sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' ./security/Kconfig
 
       - name: Apply NOMOUNT
-        if: ${{ github.event.inputs.NOMOUNT == 'true' }}
+        if: ${{ github.event.inputs.NOMOUNT != '-n' }}
+        env:
+          NOMOUNT_INPUT: ${{ github.event.inputs.NOMOUNT }}
         run: |
+          set -euo pipefail
           cd kernel_workspace/kernel_platform/common
-          echo "正在启用NOMOUNT元模块支持…"
-          curl -LSs https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh | bash -s dev
+          echo "正在启用NOMOUNT内核支持…"
+          SETUP_SCRIPT="$RUNNER_TEMP/nomount-setup.sh"
+          curl -fLSs https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh -o "$SETUP_SCRIPT"
+
+          if [[ -z "$NOMOUNT_INPUT" ]]; then
+            echo "NoMount: 使用上游最新标签"
+            bash "$SETUP_SCRIPT"
+          else
+            if [[ ! "$NOMOUNT_INPUT" =~ ^[0-9]+$ ]]; then
+              echo "::error::NOMOUNT 仅接受协议号（例如 23）、留空或 -n"
+              exit 1
+            fi
+
+            TAG_REPO="$RUNNER_TEMP/nomount-tags"
+            git clone --quiet --no-checkout https://github.com/maxsteeel/nomount.git "$TAG_REPO"
+            git -C "$TAG_REPO" fetch --quiet --force --tags
+            NOMOUNT_TAG=""
+            for tag in $(git -C "$TAG_REPO" tag --list 'v*' --sort=-v:refname); do
+              if ! git -C "$TAG_REPO" cat-file -e "$tag:kernel/src/nomount.h" 2>/dev/null; then
+                continue
+              fi
+              tag_protocol=$(git -C "$TAG_REPO" show "$tag:kernel/src/nomount.h" | sed -n 's/^#define NOMOUNT_BASE_VERSION "\([0-9][0-9]*\)".*/\1/p' | head -n 1)
+              if [[ "$tag_protocol" == "$NOMOUNT_INPUT" ]]; then
+                NOMOUNT_TAG="$tag"
+                break
+              fi
+            done
+            if [[ -z "$NOMOUNT_TAG" ]]; then
+              echo "::error::NoMount 上游没有找到协议版本 $NOMOUNT_INPUT 对应的标签"
+              exit 1
+            fi
+            echo "NoMount protocol $NOMOUNT_INPUT -> $NOMOUNT_TAG"
+            bash "$SETUP_SCRIPT" "$NOMOUNT_TAG"
+          fi
 
       - name: Apply OnePlus 15 6.12.23 Docker KMI patches
         if: env.OP15_PINNED == 'true' && (inputs.CGROUP_PIDS || inputs.DOCKER_NETWORK != 'Default')
@@ -1265,8 +1300,10 @@ jobs:
           configure_docker "$DOCKER_NETWORK" "$CGROUP_PIDS"
 
           # NoMount配置*
-          if [ "${{ github.event.inputs.NOMOUNT }}" = "true" ]; then
+          if [ "${{ github.event.inputs.NOMOUNT }}" != "-n" ]; then
             kcfg_set "CONFIG_NOMOUNT=y"
+          else
+            kcfg_set "CONFIG_NOMOUNT=n"
           fi
 
           # 构建依赖项调整及优化
